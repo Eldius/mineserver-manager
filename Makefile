@@ -9,9 +9,6 @@ api:
 	OPENOBSERVE_AUTH_TOKEN=$(OPENOBSERVE_AUTH_TOKEN) \
 		go run ./cmd/api
 
-snapshot:
-	go tool task snapshot
-
 test:
 	go tool task test
 
@@ -92,3 +89,25 @@ build-sandbox:
 
 sandbox: build-sandbox
 	docker run --rm -p 8080:8080 eldius/mineserver-api:dev
+
+.release-tag:
+	@echo ""
+	@echo "##############################"
+	@echo "# Generating next version... #"
+	@echo "##############################"
+	@echo ""
+	@echo "Next version: $(VERSION)"
+	@echo ""
+	@echo ""
+
+	git tag $(VERSION)
+	git push
+	git push --tags
+	@echo "------------------------------"
+	@echo ""
+
+snapshot:
+	go tool task snapshot
+
+release: .release-tag
+	go tool goreleaser release --clean
