@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom'
 import type { Instance } from '../api'
 import { instanceAction, listInstances } from '../api'
 import BackupsModal from '../components/BackupsModal'
+import LogsModal from '../components/LogsModal'
+import PropertiesModal from '../components/PropertiesModal'
 
 export default function Instances() {
   const [instances, setInstances] = useState<Instance[]>([])
@@ -11,6 +13,8 @@ export default function Instances() {
   const [busyId, setBusyId] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [backupsFor, setBackupsFor] = useState<Instance | null>(null)
+  const [propertiesFor, setPropertiesFor] = useState<Instance | null>(null)
+  const [logsFor, setLogsFor] = useState<Instance | null>(null)
 
   const reload = useCallback(() => {
     setLoading(true)
@@ -27,7 +31,7 @@ export default function Instances() {
     reload()
   }, [reload])
 
-  const run = async (id: string, action: 'start' | 'stop' | 'backup') => {
+  const run = async (id: string, action: 'start' | 'stop' | 'restart' | 'backup') => {
     setBusyId(id)
     setNotice(null)
     setError(null)
@@ -35,6 +39,9 @@ export default function Instances() {
       await instanceAction(id, action)
       if (action === 'backup') {
         setNotice('Backup created in the backups/ folder of the API home.')
+      }
+      if (action === 'restart') {
+        setNotice('Instance restarted.')
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : `${action} failed`)
@@ -114,10 +121,17 @@ export default function Instances() {
                           Start
                         </button>
                       )}
+                      {i.running && (
+                        <button onClick={() => run(i.id, 'restart')} disabled={busyId === i.id}>
+                          {busyId === i.id ? 'Working…' : 'Restart'}
+                        </button>
+                      )}
                       <button onClick={() => run(i.id, 'backup')} disabled={busyId === i.id}>
                         Backup
                       </button>
                       <button onClick={() => setBackupsFor(i)}>Backups</button>
+                      <button onClick={() => setPropertiesFor(i)}>Properties</button>
+                      <button onClick={() => setLogsFor(i)}>Logs</button>
                     </>
                   )}
                 </td>
@@ -128,6 +142,8 @@ export default function Instances() {
       )}
 
       {backupsFor && <BackupsModal instance={backupsFor} onClose={() => setBackupsFor(null)} />}
+      {propertiesFor && <PropertiesModal instance={propertiesFor} onClose={() => setPropertiesFor(null)} />}
+      {logsFor && <LogsModal instance={logsFor} onClose={() => setLogsFor(null)} />}
     </div>
   )
 }

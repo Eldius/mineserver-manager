@@ -5,9 +5,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/eldius/mineserver-manager/internal/model"
 	"github.com/eldius/mineserver-manager/internal/repository"
@@ -226,6 +229,84 @@ func TestStartStopScriptsRunInsideHome(t *testing.T) {
 	h.stop(rec, req)
 	assert.Equal(t, http.StatusOK, rec.Code)
 	assert.FileExists(t, stopped)
+}
+
+func TestRestartStartsStoppedInstance(t *testing.T) {
+	h, repo := newTestHandler(t)
+	admin := newTestUser(t, "root", model.RoleAdmin)
+
+	dir := filepath.Join(h.sb.InstancesDir(), "restartable")
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	started := filepath.Join(dir, "started.marker")
+	stopped := filepath.Join(dir, "stopped.marker")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "start.sh"),
+		[]byte("#!/bin/bash\ntouch \""+started+"\"\n"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "stop.sh"),
+		[]byte("#!/bin/bash\ntouch \""+stopped+"\"\n"), 0o755))
+	repo.instances["1"] = &model.Instance{ID: "1", Name: "restartable", Path: dir, Owner: "root"}
+
+	rec := httptest.NewRecorder()
+	req := withUser(httptest.NewRequest(http.MethodPost, "/api/instances/1/restart", nil), admin)
+	req.SetPathValue("id", "1")
+	h.restart(rec, req)
+
+	// no server.pid: not running, so only start.sh runs
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.FileExists(t, started)
+	assert.NoFileExists(t, stopped)
+}
+
+func TestRestartStopsAndStartsRunningInstance(t *testing.T) {
+	h, repo := newTestHandler(t)
+	admin := newTestUser(t, "root", model.RoleAdmin)
+
+	dir := filepath.Join(h.sb.InstancesDir(), "restartable")
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+
+	// a real process stands in for the server; stop.sh kills it like the
+	// provisioned script does. proc.Wait runs in the background so the
+	// killed child is reaped (a zombie would still look "alive").
+	proc := exec.Command("sleep", "60")
+	require.NoError(t, proc.Start())
+	t.Cleanup(func() { _ = proc.Process.Kill() })
+	go func() { _ = proc.Wait() }()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "server.pid"),
+		[]byte(strconv.Itoa(proc.Process.Pid)), 0o644))
+
+	started := filepath.Join(dir, "started.marker")
+	stopped := filepath.Join(dir, "stopped.marker")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "stop.sh"),
+		[]byte("#!/bin/bash\nkill $(cat \""+dir+"/server.pid\")\ntouch \""+stopped+"\"\n"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "start.sh"),
+		[]byte("#!/bin/bash\ntouch \""+started+"\"\n"), 0o755))
+	repo.instances["1"] = &model.Instance{ID: "1", Name: "restartable", Path: dir, Owner: "root"}
+
+	rec := httptest.NewRecorder()
+	req := withUser(httptest.NewRequest(http.MethodPost, "/api/instances/1/restart", nil), admin)
+	req.SetPathValue("id", "1")
+	h.restart(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.FileExists(t, stopped)
+	assert.FileExists(t, started)
+	assert.Eventually(t, func() bool { return !processAlive(proc.Process.Pid) },
+		2*time.Second, 50*time.Millisecond)
+}
+
+func TestRestartWithoutStartScript(t *testing.T) {
+	h, repo := newTestHandler(t)
+	admin := newTestUser(t, "root", model.RoleAdmin)
+
+	dir := filepath.Join(h.sb.InstancesDir(), "restartable")
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	repo.instances["1"] = &model.Instance{ID: "1", Name: "restartable", Path: dir, Owner: "root"}
+
+	rec := httptest.NewRecorder()
+	req := withUser(httptest.NewRequest(http.MethodPost, "/api/instances/1/restart", nil), admin)
+	req.SetPathValue("id", "1")
+	h.restart(rec, req)
+
+	assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
 }
 
 func TestRunScriptRejectsInstanceOutsideHome(t *testing.T) {

@@ -164,8 +164,30 @@ export function installInstance(req: InstallRequest): Promise<{ name: string; pa
   return apiFetch('/api/instances', { method: 'POST', body: JSON.stringify(req) })
 }
 
-export function instanceAction(id: string, action: 'start' | 'stop' | 'backup'): Promise<unknown> {
+export function instanceAction(id: string, action: 'start' | 'stop' | 'restart' | 'backup'): Promise<unknown> {
   return apiFetch(`/api/instances/${id}/${action}`, { method: 'POST' })
+}
+
+export function getProperties(id: string): Promise<{ content: string }> {
+  return apiFetch(`/api/instances/${id}/properties`)
+}
+
+export function updateProperties(id: string, content: string): Promise<{ status: string }> {
+  return apiFetch(`/api/instances/${id}/properties`, { method: 'PUT', body: JSON.stringify({ content }) })
+}
+
+export interface LogChunk {
+  // offset is passed back on the next poll to get only new lines
+  offset: number
+  lines: string[]
+}
+
+export function getLogs(id: string, lines = 200): Promise<LogChunk> {
+  return apiFetch(`/api/instances/${id}/logs?lines=${lines}`)
+}
+
+export function tailLogs(id: string, offset: number): Promise<LogChunk> {
+  return apiFetch(`/api/instances/${id}/logs?offset=${offset}`)
 }
 
 export interface BackupFile {

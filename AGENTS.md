@@ -25,7 +25,7 @@ Go CLI (`mineserver` binary) to install and manage Minecraft servers: version di
   - `Sandbox` (`internal/web/sandbox.go`) confines every API filesystem access to `api.home.path` (installs → `instances/`, backups → `backups/`, temp → `tmp/`); CLI-installed instances outside it are listed but not manageable. Use `Sandbox.Resolve`/`Contains` for any new path-touching endpoint.
 - `internal/minecraft` — `InstallService` / `BackupService`, constructed with functional options.
 - `internal/installer` — `ServerFlavor` interface; only Vanilla implemented (`vanilla.go`). `--flavor purpur` passes flag parsing but errors "not yet implemented".
-- `internal/java` — JRE download/management per Minecraft version, including `RuntimeManager` (the JRE install port used by `InstallService`).
+- `internal/java` — JRE download/management per Minecraft version, including `RuntimeManager` (the JRE install port used by `InstallService`). Downloads come from the Adoptium (Temurin) API, not hardcoded URLs.
 - `internal/provisioner` — renders the instance filesystem; templates embedded with `//go:embed all:templates` (`start.sh`, `stop.sh`, `log4j2.xml`) under `internal/provisioner/templates`, rendered via `text/template`.
 - `internal/mojang` — Mojang API client.
 - `internal/repository` — Storm (BoltDB) persistence. Constructed in the cmd layer and injected via `minecraft.WithRepository`; persistence is best-effort (install proceeds without it).
@@ -38,7 +38,7 @@ Go CLI (`mineserver` binary) to install and manage Minecraft servers: version di
 - Logging: `log/slog` via `internal/logger`.
 - Bootstrap: both binaries wire config + OpenTelemetry through `cli-telemetry-helper/pkg/setup.Run` (env prefix `cli_telemetry`); defaults are registered in `cmd/cli/cmd/root.go`.
 - Runtime config: file lookup checks `.` before `~/.mineserver`, overridable with `--config`. Gotcha: the committed repo-root `config.yaml` is auto-loaded whenever you run the binary from the repo root — it enables debug JSON logs and LAN telemetry endpoints, redirects app home to `./.data` (gitignored), and presets the API admin password (`api.auth.password`).
-- Tests: testify + `gock` for HTTP mocking (Mojang hosts `launchermeta`/`piston-meta`/`piston-data.mojang.com`); fixtures live in `testdata/` dirs (`internal/mojang/testdata`, `internal/minecraft/testdata`).
+- Tests: testify + `gock` for HTTP mocking — unit tests must never hit the live network. Mocked hosts: Mojang (`launchermeta`/`piston-meta`/`piston-data.mojang.com`) and Adoptium (`api.adoptium.net`, JRE downloads in `internal/java`). Fixtures live in `testdata/` dirs (`internal/mojang/testdata`, `internal/minecraft/testdata`).
 - Errors: per-package sentinel errors (`ErrXxx` in the returning package's `errors.go` — no shared errs package), always wrapped with `%w`. Custom types (`InstallError`, `DownloadError`, `APIError`) carry context and wrap a sentinel for the category. Check with `errors.Is`/`errors.As` only at the cmd boundary; services return errors, never panic. Don't export a sentinel that has no `errors.Is` consumer.
 - Flag definitions live in `cmd/cli/cmd/*.go` — check them there if CLI behavior is unclear.
 

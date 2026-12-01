@@ -28,7 +28,7 @@ GET https://api.github.com/repos/eldius/mineserver-manager/releases/latest
 wget $( curl https://api.github.com/repos/eldius/mineserver-manager/releases/latest | jq -r '.assets[].browser_download_url' | grep <my-arch> )
 ```
 
-Or build from source (requires Go 1.27.3+):
+Or build from source (requires Go 1.27.4+):
 
 ```shell
 go build -o mineserver ./cmd/cli
@@ -85,7 +85,7 @@ mineserver backup restore \
 
 ### configuration ###
 
-Settings are read from `$HOME/.mineserver/config.yaml` (fallback: `./config.yaml`), overridable with `--config`. Available keys and defaults are registered in `cmd/cli/cmd/root.go` (e.g. `minecraft.api.timeout`, `install.download.timeout`).
+Settings are read from `./config.yaml` (fallback: `$HOME/.mineserver/config.yaml`), overridable with `--config`. Available keys and defaults are registered in `cmd/cli/cmd/root.go` (e.g. `minecraft.api.timeout`, `install.download.timeout`).
 
 ## development ##
 
@@ -99,8 +99,9 @@ go tool task validate      # all of the above — what CI runs
 ### web api / ui ###
 
 A second binary, `mineserver-api` (`./cmd/api`), serves an embedded web UI
-and a JSON API (`/api/*`) to install, list, start/stop and back up server
-instances:
+and a JSON API (`/api/*`) to install, list, start/stop/restart and back up
+server instances, edit their `server.properties` and tail their
+`server.log`:
 
 ```shell
 go run ./cmd/api --port 8080   # or: make api

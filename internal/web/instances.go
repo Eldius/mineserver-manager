@@ -264,7 +264,50 @@ func (h *instanceHandler) stop(w http.ResponseWriter, r *http.Request) {
 const (
 	provisionerStartScript = "start.sh"
 	provisionerStopScript  = "stop.sh"
+	serverLogFile          = "server.log"
 )
+
+// restartStopWait caps how long restart waits for the old server process
+// to exit after stop.sh signals it. A var so tests can shorten it.
+var restartStopWait = 30 * time.Second
+
+// restart answers POST /instances/{id}/restart: when the server is
+// running it is stopped first (waiting for the process to actually exit,
+// so the new one does not race it for the port), then started again.
+func (h *instanceHandler) restart(w http.ResponseWriter, r *http.Request) {
+	if !h.requireRepo(w) {
+		return
+	}
+	_, dir, ok := h.findInstance(w, r)
+	if !ok {
+		return
+	}
+	if _, err := os.Stat(filepath.Join(dir, provisionerStartScript)); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("instance has no %s", provisionerStartScript))
+		return
+	}
+
+	if pid, running := instancePID(dir); running {
+		if _, err := os.Stat(filepath.Join(dir, provisionerStopScript)); err != nil {
+			writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("instance has no %s", provisionerStopScript))
+			return
+		}
+		if err := h.execScript(r, dir, provisionerStopScript); err != nil {
+			writeError(w, http.StatusInternalServerError, fmt.Sprintf("stopping instance: %v (see %s in the instance folder)", err, serverLogFile))
+			return
+		}
+		if !waitForProcessExit(pid, restartStopWait) {
+			writeError(w, http.StatusGatewayTimeout, "server process did not stop in time")
+			return
+		}
+	}
+
+	if err := h.execScript(r, dir, provisionerStartScript); err != nil {
+		writeError(w, http.StatusInternalServerError, fmt.Sprintf("starting instance: %v (see %s in the instance folder)", err, serverLogFile))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
 
 func (h *instanceHandler) runScript(w http.ResponseWriter, r *http.Request, script string) {
 	if !h.requireRepo(w) {
@@ -274,33 +317,38 @@ func (h *instanceHandler) runScript(w http.ResponseWriter, r *http.Request, scri
 	if !ok {
 		return
 	}
-	scriptPath := filepath.Join(dir, script)
-	if _, err := os.Stat(scriptPath); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, script)); err != nil {
 		writeError(w, http.StatusUnprocessableEntity, fmt.Sprintf("instance has no %s", script))
 		return
 	}
-
-	// java keeps running after start.sh exits, so its output must go to a
-	// file instead of a pipe (a pipe would block cmd.Wait until the
-	// server stops).
-	logFile, err := os.OpenFile(filepath.Join(dir, "server.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, fmt.Sprintf("opening server log: %v", err))
+	if err := h.execScript(r, dir, script); err != nil {
+		writeError(w, http.StatusInternalServerError, fmt.Sprintf("running %s: %v (see %s in the instance folder)", script, err, serverLogFile))
 		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// execScript runs script inside the instance folder, appending its output
+// to server.log. java keeps running after start.sh exits, so the output
+// must go to a file instead of a pipe (a pipe would block cmd.Wait until
+// the server stops).
+func (h *instanceHandler) execScript(r *http.Request, dir, script string) error {
+	logFile, err := os.OpenFile(filepath.Join(dir, serverLogFile), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return fmt.Errorf("opening server log: %w", err)
 	}
 	defer func() { _ = logFile.Close() }()
 
 	ctx, cancel := context.WithTimeout(r.Context(), scriptRunTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "bash", scriptPath)
+	cmd := exec.CommandContext(ctx, "bash", filepath.Join(dir, script))
 	cmd.Dir = dir
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
 	if err := cmd.Run(); err != nil {
-		writeError(w, http.StatusInternalServerError, fmt.Sprintf("running %s: %v (see server.log in the instance folder)", script, err))
-		return
+		return fmt.Errorf("running %s: %w", script, err)
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	return nil
 }
 
 type backupRequest struct {
@@ -358,17 +406,40 @@ func (o ownerInjectingRepo) SaveInstance(ctx context.Context, i *model.Instance)
 // instanceRunning reports whether the instance's server.pid points to a
 // live process.
 func instanceRunning(dir string) bool {
+	_, ok := instancePID(dir)
+	return ok
+}
+
+// instancePID returns the PID recorded in the instance's server.pid when
+// it points to a live process.
+func instancePID(dir string) (int, bool) {
 	data, err := os.ReadFile(filepath.Join(dir, "server.pid"))
 	if err != nil {
-		return false
+		return 0, false
 	}
 	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
 	if err != nil || pid <= 0 {
-		return false
+		return 0, false
 	}
+	if !processAlive(pid) {
+		return 0, false
+	}
+	return pid, true
+}
+
+// processAlive reports whether pid refers to a live process.
+func processAlive(pid int) bool {
 	proc, err := os.FindProcess(pid)
-	if err != nil {
-		return false
+	return err == nil && proc.Signal(syscall.Signal(0)) == nil
+}
+
+// waitForProcessExit polls until pid is gone or timeout elapses. stop.sh
+// only signals the server process; a graceful shutdown (world save) can
+// take a while.
+func waitForProcessExit(pid int, timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for processAlive(pid) && time.Now().Before(deadline) {
+		time.Sleep(100 * time.Millisecond)
 	}
-	return proc.Signal(syscall.Signal(0)) == nil
+	return !processAlive(pid)
 }
