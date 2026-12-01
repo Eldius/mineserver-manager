@@ -2,9 +2,12 @@ package java
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/eldius/mineserver-manager/internal/httpx"
 	"github.com/h2non/gock"
 	"github.com/stretchr/testify/assert"
 )
@@ -12,19 +15,44 @@ import (
 func TestDownloadErrors(t *testing.T) {
 	ctx := context.Background()
 
-	t.Run("given an unsupported version should return ErrVersionNotSupported", func(t *testing.T) {
+	t.Run("given an unsupported version should return ErrDownloadFailed", func(t *testing.T) {
+		defer gock.Off() // Flush pending mocks after test execution
+
+		gock.New("https://api.adoptium.net").
+			Get("/v3/binary/latest/99/ga/linux/x64/jre/hotspot/normal/eclipse").
+			Reply(404)
+
 		_, err := Download(ctx, 99, "amd64", "linux", time.Second)
-		assert.ErrorIs(t, err, ErrVersionNotSupported)
+		assert.ErrorIs(t, err, httpx.ErrDownloadFailed)
+		assert.True(t, gock.IsDone())
 	})
 
-	t.Run("given an unsupported platform should return ErrPlatformNotSupported", func(t *testing.T) {
-		_, err := Download(ctx, 17, "amd64", "windows", time.Second)
-		assert.ErrorIs(t, err, ErrPlatformNotSupported)
-	})
+	t.Run("given an unsupported arch should return ErrDownloadFailed", func(t *testing.T) {
+		defer gock.Off() // Flush pending mocks after test execution
 
-	t.Run("given an unsupported arch should return ErrPlatformNotSupported", func(t *testing.T) {
+		gock.New("https://api.adoptium.net").
+			Get("/v3/binary/latest/17/ga/linux/ppc64/jre/hotspot/normal/eclipse").
+			Reply(404)
+
 		_, err := Download(ctx, 17, "ppc64", "linux", time.Second)
-		assert.ErrorIs(t, err, ErrPlatformNotSupported)
+		assert.ErrorIs(t, err, httpx.ErrDownloadFailed)
+		assert.True(t, gock.IsDone())
+	})
+
+	t.Run("given a supported platform should download the runtime package", func(t *testing.T) {
+		defer gock.Off() // Flush pending mocks after test execution
+
+		gock.New("https://api.adoptium.net").
+			Get("/v3/binary/latest/17/ga/windows/x64/jre/hotspot/normal/eclipse").
+			Reply(200).
+			BodyString("fake-jre-package")
+
+		path, err := Download(ctx, 17, "amd64", "windows", time.Second)
+		assert.NoError(t, err)
+		assert.FileExists(t, path)
+		assert.True(t, gock.IsDone())
+
+		_ = os.RemoveAll(filepath.Dir(path))
 	})
 }
 

@@ -37,7 +37,7 @@ Go CLI (`mineserver` binary) to install and manage Minecraft servers: version di
 
 - Logging: `log/slog` via `internal/logger`.
 - Bootstrap: both binaries wire config + OpenTelemetry through `cli-telemetry-helper/pkg/setup.Run` (env prefix `cli_telemetry`); defaults are registered in `cmd/cli/cmd/root.go`.
-- Runtime config: file lookup checks `.` before `~/.mineserver`, overridable with `--config`. Gotcha: the committed repo-root `config.yaml` (debug JSON logs, LAN telemetry endpoints) is auto-loaded whenever you run the binary from the repo root.
+- Runtime config: file lookup checks `.` before `~/.mineserver`, overridable with `--config`. Gotcha: the committed repo-root `config.yaml` is auto-loaded whenever you run the binary from the repo root — it enables debug JSON logs and LAN telemetry endpoints, redirects app home to `./.data` (gitignored), and presets the API admin password (`api.auth.password`).
 - Tests: testify + `gock` for HTTP mocking (Mojang hosts `launchermeta`/`piston-meta`/`piston-data.mojang.com`); fixtures live in `testdata/` dirs (`internal/mojang/testdata`, `internal/minecraft/testdata`).
 - Errors: per-package sentinel errors (`ErrXxx` in the returning package's `errors.go` — no shared errs package), always wrapped with `%w`. Custom types (`InstallError`, `DownloadError`, `APIError`) carry context and wrap a sentinel for the category. Check with `errors.Is`/`errors.As` only at the cmd boundary; services return errors, never panic. Don't export a sentinel that has no `errors.Is` consumer.
 - Flag definitions live in `cmd/cli/cmd/*.go` — check them there if CLI behavior is unclear.
@@ -45,5 +45,5 @@ Go CLI (`mineserver` binary) to install and manage Minecraft servers: version di
 ## Release
 
 - Pushing a `v*` tag triggers goreleaser via `.github/workflows/releases.yml`; version info is injected by ldflags into `internal/buildinfo`.
-- Local snapshot: `go tool goreleaser release --snapshot --clean`. Note its before-hooks run `go mod tidy`, tests, govulncheck, and lint — all must pass.
+- Local snapshot: `go tool goreleaser release --snapshot --clean`. Note its before-hooks run `go mod tidy`, `go generate ./...`, tests, govulncheck, and lint — all must pass.
 - Two linux-only builds (amd64, arm64, armv6/7; `CGO_ENABLED=0`, static): `mineserver` (CLI, `./cmd/cli`, `mineserver-manager_*` archives) and `mineserver-api` (`./cmd/api`, `mineserver-api_*` archives). The API build inherits the CLI's build settings via a YAML anchor (`&build-defaults`) — keep them in sync if the anchor is removed.

@@ -98,14 +98,14 @@ func findJDKUnpackedFolder(root string) (string, error) {
 }
 
 func getDownloadURL(v int, arch, osName string) string {
-	u := strings.Replace(jdkDownloadURLPattern, "{feature_version}", strconv.Itoa(v), -1)
-	u = strings.Replace(u, "{release_type}", "ga", -1)
-	u = strings.Replace(u, "{os}", osName, -1)
-	u = strings.Replace(u, "{arch}", translateArchName(arch), -1)
-	u = strings.Replace(u, "{image_type}", "jre", -1)
-	u = strings.Replace(u, "{jvm_impl}", "hotspot", -1)
-	u = strings.Replace(u, "{heap_size}", "normal", -1)
-	return strings.Replace(u, "{vendor}", "eclipse", -1)
+	u := strings.ReplaceAll(jdkDownloadURLPattern, "{feature_version}", strconv.Itoa(v))
+	u = strings.ReplaceAll(u, "{release_type}", "ga")
+	u = strings.ReplaceAll(u, "{os}", osName)
+	u = strings.ReplaceAll(u, "{arch}", translateArchName(arch))
+	u = strings.ReplaceAll(u, "{image_type}", "jre")
+	u = strings.ReplaceAll(u, "{jvm_impl}", "hotspot")
+	u = strings.ReplaceAll(u, "{heap_size}", "normal")
+	return strings.ReplaceAll(u, "{vendor}", "eclipse")
 }
 
 func translateArchName(arch string) string {
