@@ -91,23 +91,10 @@ sandbox: build-sandbox
 	docker run --rm -p 8080:8080 eldius/mineserver-api:dev
 
 .release-tag:
-	@echo ""
-	@echo "##############################"
-	@echo "# Generating next version... #"
-	@echo "##############################"
-	@echo ""
-	@echo "Next version: $(VERSION)"
-	@echo ""
-	@echo ""
-
-	git tag $(VERSION)
-	git push
-	git push --tags
-	@echo "------------------------------"
-	@echo ""
+	go tool task release-tag
 
 snapshot:
 	go tool task snapshot
 
 release: .release-tag
-	go tool goreleaser release --clean
+	go tool task release
