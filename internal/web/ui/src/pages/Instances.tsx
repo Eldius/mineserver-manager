@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { Instance } from '../api'
 import { instanceAction, listInstances } from '../api'
+import BackupsModal from '../components/BackupsModal'
 
 export default function Instances() {
   const [instances, setInstances] = useState<Instance[]>([])
@@ -9,6 +10,7 @@ export default function Instances() {
   const [loading, setLoading] = useState(true)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [backupsFor, setBackupsFor] = useState<Instance | null>(null)
 
   const reload = useCallback(() => {
     setLoading(true)
@@ -65,6 +67,7 @@ export default function Instances() {
           <thead>
             <tr>
               <th>Name</th>
+              <th>Owner</th>
               <th>Path</th>
               <th>Installed</th>
               <th>Status</th>
@@ -75,6 +78,15 @@ export default function Instances() {
             {instances.map((i) => (
               <tr key={i.id}>
                 <td>{i.name}</td>
+                <td>
+                  {i.owner ? (
+                    <span title={i.owner}>{i.owner_name || i.owner}</span>
+                  ) : (
+                    <span className="muted" title="installed outside the web UI">
+                      system
+                    </span>
+                  )}
+                </td>
                 <td>
                   <code>{i.path}</code>
                 </td>
@@ -105,6 +117,7 @@ export default function Instances() {
                       <button onClick={() => run(i.id, 'backup')} disabled={busyId === i.id}>
                         Backup
                       </button>
+                      <button onClick={() => setBackupsFor(i)}>Backups</button>
                     </>
                   )}
                 </td>
@@ -113,6 +126,8 @@ export default function Instances() {
           </tbody>
         </table>
       )}
+
+      {backupsFor && <BackupsModal instance={backupsFor} onClose={() => setBackupsFor(null)} />}
     </div>
   )
 }

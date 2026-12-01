@@ -28,7 +28,7 @@ start/stop and back up Minecraft server instances. All filesystem
 access is confined to the configured api home folder (api.home.path),
 and the API requires authentication (api.auth.password).`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if err := web.StartApi(rootCmdOpts.port); err != nil {
+		if err := web.StartApi(cmd.Context(), rootCmdOpts.port); err != nil {
 			cmd.Println("Error starting web server:", err)
 			slog.With("error", err).ErrorContext(cmd.Context(), "error starting web server")
 			return err
@@ -67,6 +67,7 @@ func Execute() {
 				config.AppHomePathPropKey:               config.AppHomeDefaultValue,
 				config.ApiAuthPasswordPropKey:           "",
 				config.ApiAuthTokenTTLPropKey:           config.ApiAuthTokenTTLDefault,
+				config.ApiAuthInitialUserPropKey:        config.ApiAuthInitialUserDefault,
 			}),
 		))
 }

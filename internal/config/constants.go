@@ -9,12 +9,14 @@ const (
 	AppRequestLogPropKey  = "app.request.log"
 	AppDebugModePropKey   = "app.debugmode"
 
-	ApiHomePathPropKey     = "api.home.path"
-	ApiAuthPasswordPropKey = "api.auth.password"
-	ApiAuthTokenTTLPropKey = "api.auth.token.ttl"
+	ApiHomePathPropKey        = "api.home.path"
+	ApiAuthPasswordPropKey    = "api.auth.password"
+	ApiAuthTokenTTLPropKey    = "api.auth.token.ttl"
+	ApiAuthInitialUserPropKey = "api.auth.initial.username"
 
-	AppHomeDefaultValue    = "~/.mineserver"
-	ApiAuthTokenTTLDefault = "24h"
+	AppHomeDefaultValue       = "~/.mineserver"
+	ApiAuthTokenTTLDefault    = "24h"
+	ApiAuthInitialUserDefault = "root"
 
 	VersionsFileName = "versions.json"
 

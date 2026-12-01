@@ -25,6 +25,9 @@ type BackupService interface {
 	Restore(ctx context.Context, instancePath, backupFile string) error
 	// RolloverBackupFiles limits max backup files stored
 	RolloverBackupFiles(ctx context.Context, backupDestFolder, backupName string, maxBkpFiles int) error
+	// ListBackups lists the backups of an instance (by backup name) stored
+	// in backupDestFolder, oldest first.
+	ListBackups(ctx context.Context, backupDestFolder, backupName string) ([]BackupInfo, error)
 }
 
 type backupService struct {
@@ -67,11 +70,27 @@ func (s *backupService) Backup(ctx context.Context, instancePath, backupDestPath
 		return nil, fmt.Errorf("writing backup file: %w", err)
 	}
 
+	var size int64
+	if st, err := os.Stat(destFile); err == nil {
+		size = st.Size()
+	}
+
 	return &BackupInfo{
 		Timestamp: ts,
 		Name:      instanceName,
 		Path:      destFile,
+		Size:      size,
 	}, nil
+}
+
+// ListBackups lists the backups of an instance (by backup name) stored in
+// backupDestFolder, oldest first.
+func (s *backupService) ListBackups(ctx context.Context, backupDestFolder, backupName string) ([]BackupInfo, error) {
+	bkpFiles, err := mapBackupFiles(ctx, backupDestFolder)
+	if err != nil {
+		return nil, fmt.Errorf("listing backup files: %w", err)
+	}
+	return bkpFiles[backupName], nil
 }
 
 func (s *backupService) Restore(ctx context.Context, instancePath, backupFile string) error {
@@ -163,10 +182,15 @@ func mapBackupFiles(ctx context.Context, backupDestFolder string) (backupsMappin
 					WarnContext(ctx, "backup file Timestamp parsing failed")
 				continue
 			}
+			var size int64
+			if info, err := entry.Info(); err == nil {
+				size = info.Size()
+			}
 			filesMap[bkpName] = append(bkpList, BackupInfo{
 				Timestamp: ts,
 				Name:      bkpName,
 				Path:      filepath.Join(backupDestFolder, entry.Name()),
+				Size:      size,
 			})
 
 		}
@@ -185,6 +209,7 @@ type BackupInfo struct {
 	Timestamp time.Time
 	Name      string
 	Path      string
+	Size      int64
 }
 
 type backupsMapping map[string]backupList

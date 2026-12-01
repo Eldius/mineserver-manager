@@ -107,6 +107,63 @@ func (m *mockRepository) DeleteInstance(ctx context.Context, id string) error {
 	return args.Error(0)
 }
 
+func (m *mockRepository) SaveUser(ctx context.Context, u *model.User) error {
+	args := m.Called(ctx, u)
+	return args.Error(0)
+}
+
+func (m *mockRepository) UpdateUser(ctx context.Context, u *model.User) error {
+	args := m.Called(ctx, u)
+	return args.Error(0)
+}
+
+func (m *mockRepository) GetUser(ctx context.Context, id string) (*model.User, error) {
+	args := m.Called(ctx, id)
+	if u, ok := args.Get(0).(*model.User); ok {
+		return u, args.Error(1)
+	}
+	return nil, args.Error(1)
+}
+
+func (m *mockRepository) GetUserByUsername(ctx context.Context, username string) (*model.User, error) {
+	args := m.Called(ctx, username)
+	if u, ok := args.Get(0).(*model.User); ok {
+		return u, args.Error(1)
+	}
+	return nil, args.Error(1)
+}
+
+func (m *mockRepository) ListUsers(ctx context.Context) ([]model.User, error) {
+	args := m.Called(ctx)
+	if users, ok := args.Get(0).([]model.User); ok {
+		return users, args.Error(1)
+	}
+	return nil, args.Error(1)
+}
+
+func (m *mockRepository) DeleteUser(ctx context.Context, id string) error {
+	args := m.Called(ctx, id)
+	return args.Error(0)
+}
+
+func (m *mockRepository) CountUsers(ctx context.Context) (int, error) {
+	args := m.Called(ctx)
+	return args.Int(0), args.Error(1)
+}
+
+func (m *mockRepository) GetMetadata(ctx context.Context, key string) ([]byte, error) {
+	args := m.Called(ctx, key)
+	if v, ok := args.Get(0).([]byte); ok {
+		return v, args.Error(1)
+	}
+	return nil, args.Error(1)
+}
+
+func (m *mockRepository) SetMetadata(ctx context.Context, key string, value []byte) error {
+	args := m.Called(ctx, key, value)
+	return args.Error(0)
+}
+
 func (m *mockRepository) Close() error {
 	args := m.Called()
 	return args.Error(0)

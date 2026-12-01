@@ -24,11 +24,17 @@ func GetApiHomePath() string {
 	return setup.GetString(AppHomePathPropKey)
 }
 
-// GetApiAuthPassword returns the single admin password used by the API
-// login endpoint. Empty means auth is not configured and the API
-// refuses logins.
+// GetApiAuthPassword returns the password assigned to the initial admin
+// user at first boot. Empty means a random password is generated and
+// logged once. It has no effect after users exist.
 func GetApiAuthPassword() string {
 	return setup.GetString(ApiAuthPasswordPropKey)
+}
+
+// GetApiAuthInitialUsername returns the username of the admin user
+// created at first boot (defaults to "root").
+func GetApiAuthInitialUsername() string {
+	return setup.GetString(ApiAuthInitialUserPropKey)
 }
 
 // GetApiAuthTokenTTL returns how long an API auth token stays valid.

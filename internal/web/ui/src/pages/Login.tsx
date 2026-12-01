@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { login } from '../api'
 
 export default function Login() {
+  const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -14,7 +15,7 @@ export default function Login() {
     setError(null)
     setBusy(true)
     try {
-      await login(password)
+      await login(username, password)
       navigate('/')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'login failed')
@@ -27,19 +28,27 @@ export default function Login() {
     <div className="centered">
       <form className="card" onSubmit={onSubmit}>
         <h1>⛏ mineserver manager</h1>
-        <p className="muted">Sign in with the API password (api.auth.password)</p>
+        <p className="muted">Sign in with your account</p>
+        <label>
+          Username
+          <input
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            autoFocus
+            required
+          />
+        </label>
         <label>
           Password
           <input
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            autoFocus
             required
           />
         </label>
         {error && <p className="error">{error}</p>}
-        <button type="submit" disabled={busy || !password}>
+        <button type="submit" disabled={busy || !username || !password}>
           {busy ? 'Signing in…' : 'Sign in'}
         </button>
       </form>

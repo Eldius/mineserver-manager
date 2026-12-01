@@ -10,6 +10,11 @@ type Instance struct {
 	Name string `storm:"unique"`
 	Path string `storm:"unique"`
 
+	// Owner is the username of the web user who installed the instance.
+	// Empty for instances installed by the CLI or before multi-user
+	// support — those are visible to admins only.
+	Owner string `storm:"index"`
+
 	InstallDate      time.Time
 	ServerProperties ServerProperties
 }

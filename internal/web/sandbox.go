@@ -31,7 +31,7 @@ func NewSandbox(home string) (*Sandbox, error) {
 		return nil, fmt.Errorf("resolving home folder symlinks: %w", err)
 	}
 	s := &Sandbox{home: resolved}
-	for _, d := range []string{s.InstancesDir(), s.BackupsDir(), s.TempDir()} {
+	for _, d := range []string{s.InstancesDir(), s.BackupsDir(), s.TempDir(), s.UsersDir()} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			return nil, fmt.Errorf("creating %s: %w", d, err)
 		}
@@ -51,6 +51,10 @@ func (s *Sandbox) BackupsDir() string { return filepath.Join(s.home, "backups") 
 // TempDir returns the folder to be used for temp files, instead of the
 // OS default (which would live outside the home folder).
 func (s *Sandbox) TempDir() string { return filepath.Join(s.home, "tmp") }
+
+// UsersDir returns the folder user-related files (profile pictures) are
+// stored in.
+func (s *Sandbox) UsersDir() string { return filepath.Join(s.home, "users") }
 
 // Resolve maps rel to an absolute path inside the home folder. rel is
 // always interpreted as home-relative (even when it looks absolute or

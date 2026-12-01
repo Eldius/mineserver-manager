@@ -5,6 +5,7 @@
 package web
 
 import (
+	"context"
 	"embed"
 	"encoding/json"
 	"fmt"
@@ -26,7 +27,7 @@ import (
 var staticFiles embed.FS
 
 // StartApi starts the API server on the given port.
-func StartApi(port int) error {
+func StartApi(ctx context.Context, port int) error {
 	sb, err := NewSandbox(cfg.GetApiHomePath())
 	if err != nil {
 		return err
@@ -41,8 +42,21 @@ func StartApi(port int) error {
 		repo = rp
 	}
 
-	auth := newAuthenticator(cfg.GetApiAuthPassword(), cfg.GetApiAuthTokenTTL())
+	// Multi-user auth needs the repository: the signing secret and the
+	// initial admin user are bootstrapped into it on first boot.
+	var secret []byte
+	if repo != nil {
+		if secret, err = ensureAuthSecret(ctx, repo); err != nil {
+			slog.With("error", err).Error("failed to initialize the auth secret")
+			secret = nil
+		} else if err := ensureInitialUser(ctx, repo, cfg.GetApiAuthInitialUsername(), cfg.GetApiAuthPassword()); err != nil {
+			slog.With("error", err).Error("failed to create the initial admin user")
+		}
+	}
+
+	auth := newAuthenticator(repo, secret, cfg.GetApiAuthTokenTTL())
 	ih := &instanceHandler{repo: repo, sb: sb}
+	uh := &userHandler{repo: repo, sb: sb}
 	vh := versionsHandler{}
 
 	api := http.NewServeMux()
@@ -53,6 +67,16 @@ func StartApi(port int) error {
 	api.HandleFunc("POST /instances/{id}/start", ih.start)
 	api.HandleFunc("POST /instances/{id}/stop", ih.stop)
 	api.HandleFunc("POST /instances/{id}/backup", ih.backup)
+	api.HandleFunc("GET /instances/{id}/backups", ih.listBackups)
+	api.HandleFunc("GET /instances/{id}/backups/{file}/download", ih.downloadBackup)
+	api.HandleFunc("GET /me", uh.me)
+	api.HandleFunc("PATCH /me", uh.updateMe)
+	api.HandleFunc("PUT /me/password", uh.changePassword)
+	api.HandleFunc("PUT /me/picture", uh.uploadPicture)
+	api.HandleFunc("GET /users", uh.list)
+	api.HandleFunc("POST /users", uh.create)
+	api.HandleFunc("DELETE /users/{id}", uh.delete)
+	api.HandleFunc("GET /users/{id}/picture", uh.picture)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/login", auth.loginHandler)

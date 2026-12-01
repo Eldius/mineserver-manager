@@ -17,6 +17,8 @@ import (
 
 type fakeRepo struct {
 	instances map[string]*model.Instance
+	users     map[string]*model.User
+	metadata  map[string][]byte
 }
 
 func (f *fakeRepo) SaveInstance(_ context.Context, i *model.Instance) error {
@@ -44,29 +46,102 @@ func (f *fakeRepo) DeleteInstance(_ context.Context, id string) error {
 	return nil
 }
 
+func (f *fakeRepo) SaveUser(_ context.Context, u *model.User) error {
+	f.users[u.ID] = u
+	return nil
+}
+
+func (f *fakeRepo) UpdateUser(_ context.Context, u *model.User) error {
+	if _, ok := f.users[u.ID]; !ok {
+		return repository.ErrNotFound
+	}
+	f.users[u.ID] = u
+	return nil
+}
+
+func (f *fakeRepo) GetUser(_ context.Context, id string) (*model.User, error) {
+	if u, ok := f.users[id]; ok {
+		return u, nil
+	}
+	return nil, repository.ErrNotFound
+}
+
+func (f *fakeRepo) GetUserByUsername(_ context.Context, username string) (*model.User, error) {
+	for _, u := range f.users {
+		if u.Username == username {
+			return u, nil
+		}
+	}
+	return nil, repository.ErrNotFound
+}
+
+func (f *fakeRepo) ListUsers(_ context.Context) ([]model.User, error) {
+	res := make([]model.User, 0, len(f.users))
+	for _, u := range f.users {
+		res = append(res, *u)
+	}
+	return res, nil
+}
+
+func (f *fakeRepo) DeleteUser(_ context.Context, id string) error {
+	delete(f.users, id)
+	return nil
+}
+
+func (f *fakeRepo) CountUsers(_ context.Context) (int, error) {
+	return len(f.users), nil
+}
+
+func (f *fakeRepo) GetMetadata(_ context.Context, key string) ([]byte, error) {
+	if v, ok := f.metadata[key]; ok {
+		return v, nil
+	}
+	return nil, repository.ErrNotFound
+}
+
+func (f *fakeRepo) SetMetadata(_ context.Context, key string, value []byte) error {
+	f.metadata[key] = value
+	return nil
+}
+
 func (f *fakeRepo) Close() error { return nil }
+
+func newFakeRepo() *fakeRepo {
+	return &fakeRepo{
+		instances: map[string]*model.Instance{},
+		users:     map[string]*model.User{},
+		metadata:  map[string][]byte{},
+	}
+}
+
+// withUser attaches u to the request context like the auth middleware does.
+func withUser(r *http.Request, u *model.User) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), ctxUserKey, u))
+}
 
 func newTestHandler(t *testing.T) (*instanceHandler, *fakeRepo) {
 	t.Helper()
+	repo := newFakeRepo()
 	return &instanceHandler{
-		repo: &fakeRepo{instances: map[string]*model.Instance{}},
+		repo: repo,
 		sb:   newTestSandbox(t),
-	}, nil
+	}, repo
 }
 
 func TestListInstances(t *testing.T) {
-	h, _ := newTestHandler(t)
-	repo := h.repo.(*fakeRepo)
+	h, repo := newTestHandler(t)
+	admin := newTestUser(t, "root", model.RoleAdmin)
+	repo.users[admin.ID] = admin
 
 	inside := filepath.Join(h.sb.InstancesDir(), "my-server")
 	require.NoError(t, os.MkdirAll(inside, 0o755))
 	outside := t.TempDir()
 
-	repo.instances["1"] = &model.Instance{ID: "1", Name: "my-server", Path: inside}
-	repo.instances["2"] = &model.Instance{ID: "2", Name: "elsewhere", Path: outside}
+	repo.instances["1"] = &model.Instance{ID: "1", Name: "my-server", Path: inside, Owner: "root"}
+	repo.instances["2"] = &model.Instance{ID: "2", Name: "elsewhere", Path: outside, Owner: "root"}
 
 	rec := httptest.NewRecorder()
-	h.list(rec, httptest.NewRequest(http.MethodGet, "/api/instances", nil))
+	h.list(rec, withUser(httptest.NewRequest(http.MethodGet, "/api/instances", nil), admin))
 
 	assert.Equal(t, http.StatusOK, rec.Code)
 	body := rec.Body.String()
@@ -74,20 +149,59 @@ func TestListInstances(t *testing.T) {
 	assert.Contains(t, body, filepath.Join("instances", "my-server"))
 	assert.Contains(t, body, `"manageable":true`)
 	assert.Contains(t, body, `"manageable":false`)
+	assert.Contains(t, body, `"owner":"root"`)
+	assert.Contains(t, body, `"owner_name":"root"`)
+}
+
+func TestListInstancesScopesCustomersToTheirOwn(t *testing.T) {
+	h, repo := newTestHandler(t)
+	jane := newTestUser(t, "jane", model.RoleCustomer)
+	jane.Name = "Jane Doe"
+	john := newTestUser(t, "john", model.RoleCustomer)
+	repo.users[jane.ID] = jane
+	repo.users[john.ID] = john
+
+	repo.instances["1"] = &model.Instance{ID: "1", Name: "jane-server", Path: t.TempDir(), Owner: "jane"}
+	repo.instances["2"] = &model.Instance{ID: "2", Name: "john-server", Path: t.TempDir(), Owner: "john"}
+	repo.instances["3"] = &model.Instance{ID: "3", Name: "cli-server", Path: t.TempDir()}
+
+	t.Run("customer sees only own instances", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		h.list(rec, withUser(httptest.NewRequest(http.MethodGet, "/api/instances", nil), jane))
+
+		assert.Equal(t, http.StatusOK, rec.Code)
+		body := rec.Body.String()
+		assert.Contains(t, body, "jane-server")
+		assert.NotContains(t, body, "john-server")
+		assert.NotContains(t, body, "cli-server")
+		assert.Contains(t, body, `"owner_name":"Jane Doe"`)
+	})
+
+	t.Run("admin sees all instances", func(t *testing.T) {
+		admin := newTestUser(t, "root", model.RoleAdmin)
+		rec := httptest.NewRecorder()
+		h.list(rec, withUser(httptest.NewRequest(http.MethodGet, "/api/instances", nil), admin))
+
+		assert.Equal(t, http.StatusOK, rec.Code)
+		body := rec.Body.String()
+		assert.Contains(t, body, "jane-server")
+		assert.Contains(t, body, "john-server")
+		assert.Contains(t, body, "cli-server")
+	})
 }
 
 func TestListInstancesWithoutRepo(t *testing.T) {
 	h := &instanceHandler{sb: newTestSandbox(t)}
 
 	rec := httptest.NewRecorder()
-	h.list(rec, httptest.NewRequest(http.MethodGet, "/api/instances", nil))
+	h.list(rec, withUser(httptest.NewRequest(http.MethodGet, "/api/instances", nil), newTestUser(t, "root", model.RoleAdmin)))
 
 	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
 }
 
 func TestStartStopScriptsRunInsideHome(t *testing.T) {
-	h, _ := newTestHandler(t)
-	repo := h.repo.(*fakeRepo)
+	h, repo := newTestHandler(t)
+	admin := newTestUser(t, "root", model.RoleAdmin)
 
 	dir := filepath.Join(h.sb.InstancesDir(), "scripted")
 	require.NoError(t, os.MkdirAll(dir, 0o755))
@@ -97,17 +211,17 @@ func TestStartStopScriptsRunInsideHome(t *testing.T) {
 		[]byte("#!/bin/bash\ntouch \""+marker+"\"\n"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "stop.sh"),
 		[]byte("#!/bin/bash\ntouch \""+stopped+"\"\n"), 0o755))
-	repo.instances["1"] = &model.Instance{ID: "1", Name: "scripted", Path: dir}
+	repo.instances["1"] = &model.Instance{ID: "1", Name: "scripted", Path: dir, Owner: "root"}
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/instances/1/start", nil)
+	req := withUser(httptest.NewRequest(http.MethodPost, "/api/instances/1/start", nil), admin)
 	req.SetPathValue("id", "1")
 	h.start(rec, req)
 	assert.Equal(t, http.StatusOK, rec.Code)
 	assert.FileExists(t, marker)
 
 	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPost, "/api/instances/1/stop", nil)
+	req = withUser(httptest.NewRequest(http.MethodPost, "/api/instances/1/stop", nil), admin)
 	req.SetPathValue("id", "1")
 	h.stop(rec, req)
 	assert.Equal(t, http.StatusOK, rec.Code)
@@ -115,14 +229,14 @@ func TestStartStopScriptsRunInsideHome(t *testing.T) {
 }
 
 func TestRunScriptRejectsInstanceOutsideHome(t *testing.T) {
-	h, _ := newTestHandler(t)
-	repo := h.repo.(*fakeRepo)
+	h, repo := newTestHandler(t)
+	admin := newTestUser(t, "root", model.RoleAdmin)
 
 	outside := t.TempDir()
-	repo.instances["1"] = &model.Instance{ID: "1", Name: "elsewhere", Path: outside}
+	repo.instances["1"] = &model.Instance{ID: "1", Name: "elsewhere", Path: outside, Owner: "root"}
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/instances/1/start", nil)
+	req := withUser(httptest.NewRequest(http.MethodPost, "/api/instances/1/start", nil), admin)
 	req.SetPathValue("id", "1")
 	h.start(rec, req)
 
@@ -132,10 +246,28 @@ func TestRunScriptRejectsInstanceOutsideHome(t *testing.T) {
 
 func TestRunScriptUnknownInstance(t *testing.T) {
 	h, _ := newTestHandler(t)
+	admin := newTestUser(t, "root", model.RoleAdmin)
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/instances/nope/start", nil)
+	req := withUser(httptest.NewRequest(http.MethodPost, "/api/instances/nope/start", nil), admin)
 	req.SetPathValue("id", "nope")
+	h.start(rec, req)
+
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+}
+
+func TestCustomerCannotReachOtherPeoplesInstances(t *testing.T) {
+	h, repo := newTestHandler(t)
+	jane := newTestUser(t, "jane", model.RoleCustomer)
+	repo.users[jane.ID] = jane
+
+	dir := filepath.Join(h.sb.InstancesDir(), "john-server")
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	repo.instances["1"] = &model.Instance{ID: "1", Name: "john-server", Path: dir, Owner: "john"}
+
+	rec := httptest.NewRecorder()
+	req := withUser(httptest.NewRequest(http.MethodPost, "/api/instances/1/start", nil), jane)
+	req.SetPathValue("id", "1")
 	h.start(rec, req)
 
 	assert.Equal(t, http.StatusNotFound, rec.Code)
@@ -143,6 +275,7 @@ func TestRunScriptUnknownInstance(t *testing.T) {
 
 func TestInstallValidatesInput(t *testing.T) {
 	h, _ := newTestHandler(t)
+	admin := newTestUser(t, "root", model.RoleAdmin)
 
 	tests := []struct {
 		name string
@@ -157,24 +290,36 @@ func TestInstallValidatesInput(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			req := httptest.NewRequest(http.MethodPost, "/api/instances", strings.NewReader(tt.body))
+			req := withUser(httptest.NewRequest(http.MethodPost, "/api/instances", strings.NewReader(tt.body)), admin)
 			h.install(rec, req)
 			assert.Equal(t, tt.want, rec.Code)
 		})
 	}
 }
 
+func TestOwnerInjectingRepoStampsInstances(t *testing.T) {
+	repo := newFakeRepo()
+	wrapped := ownerInjectingRepo{Repository: repo, owner: "jane"}
+
+	inst := &model.Instance{ID: "1", Name: "srv", Path: "/tmp/srv"}
+	require.NoError(t, wrapped.SaveInstance(context.Background(), inst))
+
+	got, err := repo.GetInstance(context.Background(), "1")
+	require.NoError(t, err)
+	assert.Equal(t, "jane", got.Owner)
+}
+
 func TestBackupWritesZipInsideBackupsDir(t *testing.T) {
-	h, _ := newTestHandler(t)
-	repo := h.repo.(*fakeRepo)
+	h, repo := newTestHandler(t)
+	admin := newTestUser(t, "root", model.RoleAdmin)
 
 	dir := filepath.Join(h.sb.InstancesDir(), "bkp-me")
 	require.NoError(t, os.MkdirAll(dir, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "server.properties"), []byte("motd=test"), 0o644))
-	repo.instances["1"] = &model.Instance{ID: "1", Name: "bkp-me", Path: dir}
+	repo.instances["1"] = &model.Instance{ID: "1", Name: "bkp-me", Path: dir, Owner: "root"}
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/instances/1/backup", nil)
+	req := withUser(httptest.NewRequest(http.MethodPost, "/api/instances/1/backup", nil), admin)
 	req.SetPathValue("id", "1")
 	h.backup(rec, req)
 

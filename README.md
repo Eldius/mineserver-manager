@@ -110,19 +110,28 @@ Configuration (via `./config.yaml` or `~/.mineserver/config.yaml`):
 
 ```yaml
 api:
-  home:
-    path: ~/.mineserver-api   # sandbox root: installs, backups and temp
-                              # files all live (and must stay) under here
   auth:
-    password: change-me       # login password for the UI; unset = API
-                              # answers 503 on every endpoint
+    initial:
+      username: root     # username of the admin created at first boot
+    password: change-me  # password of the initial admin (first boot only);
+                         # unset = a random one is generated and logged once
     token:
       ttl: 24h
 ```
 
-Instances installed by the CLI outside the API home are listed but cannot
-be started/stopped/backed up through the API (path access is confined to
-the API home folder).
+Multi-user: on first boot the API creates the initial **admin** user
+(username from `api.auth.initial.username`, default `root`). Admins manage
+users (`admin`/`customer` roles) on the Users page and see all instances
+(with each instance's owner); **customers** see only the instances they
+installed. Every user can edit their display name, profile picture and
+password on the Profile page. Passwords are bcrypt-hashed in the embedded
+database; changing a password invalidates all previously issued tokens.
+
+Instances installed by the CLI (ownerless) are visible to admins only, and
+anything outside the API home folder cannot be started/stopped/backed up
+through the API (path access is confined to the API home folder). Each
+instance row has a **Backups** button listing that instance's backups
+(timestamp and size) with a download option.
 
 The UI source is a Vite + React + TypeScript app in `internal/web/ui`:
 

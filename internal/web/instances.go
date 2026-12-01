@@ -39,6 +39,8 @@ type instanceResponse struct {
 	ID          string    `json:"id"`
 	Name        string    `json:"name"`
 	Path        string    `json:"path"`
+	Owner       string    `json:"owner"`
+	OwnerName   string    `json:"owner_name"`
 	InstallDate time.Time `json:"install_date"`
 	Running     bool      `json:"running"`
 	Manageable  bool      `json:"manageable"`
@@ -47,13 +49,19 @@ type instanceResponse struct {
 // toResponse maps a stored instance to its API representation. Path is
 // rendered relative to the home folder when inside it, and Manageable
 // reports whether the API is allowed to touch it (instances installed by
-// the CLI may live outside the API home folder).
-func (h *instanceHandler) toResponse(i model.Instance) instanceResponse {
+// the CLI may live outside the API home folder). ownerNames maps
+// usernames to display names and may be nil.
+func (h *instanceHandler) toResponse(i model.Instance, ownerNames map[string]string) instanceResponse {
 	res := instanceResponse{
 		ID:          i.ID,
 		Name:        i.Name,
 		Path:        i.Path,
+		Owner:       i.Owner,
+		OwnerName:   ownerNames[i.Owner],
 		InstallDate: i.InstallDate,
+	}
+	if res.OwnerName == "" {
+		res.OwnerName = i.Owner
 	}
 	abs, err := utils.AbsolutePath(i.Path)
 	if err != nil {
@@ -71,6 +79,19 @@ func (h *instanceHandler) toResponse(i model.Instance) instanceResponse {
 	return res
 }
 
+// ownerDisplayNames builds a username -> display name map (best effort).
+func (h *instanceHandler) ownerDisplayNames(r *http.Request) map[string]string {
+	users, err := h.repo.ListUsers(r.Context())
+	if err != nil {
+		return nil
+	}
+	names := make(map[string]string, len(users))
+	for i := range users {
+		names[users[i].Username] = users[i].DisplayName()
+	}
+	return names
+}
+
 func (h *instanceHandler) requireRepo(w http.ResponseWriter) bool {
 	if h.repo == nil {
 		writeError(w, http.StatusServiceUnavailable, "instance repository unavailable")
@@ -80,7 +101,9 @@ func (h *instanceHandler) requireRepo(w http.ResponseWriter) bool {
 }
 
 // findInstance looks an instance up by ID and confines its path to the
-// home folder, writing the proper HTTP error when not possible.
+// home folder, writing the proper HTTP error when not possible. Customers
+// can only reach their own instances (answered as 404, to not leak their
+// existence); admins can reach all of them.
 func (h *instanceHandler) findInstance(w http.ResponseWriter, r *http.Request) (*model.Instance, string, bool) {
 	inst, err := h.repo.GetInstance(r.Context(), r.PathValue("id"))
 	if err != nil {
@@ -89,6 +112,10 @@ func (h *instanceHandler) findInstance(w http.ResponseWriter, r *http.Request) (
 		} else {
 			writeError(w, http.StatusInternalServerError, fmt.Sprintf("getting instance: %v", err))
 		}
+		return nil, "", false
+	}
+	if u := userFrom(r); u != nil && !u.IsAdmin() && inst.Owner != u.Username {
+		writeError(w, http.StatusNotFound, "instance not found")
 		return nil, "", false
 	}
 	abs, err := utils.AbsolutePath(inst.Path)
@@ -108,7 +135,9 @@ func (h *instanceHandler) findInstance(w http.ResponseWriter, r *http.Request) (
 	return inst, resolved, true
 }
 
-// list answers GET /instances with every stored instance.
+// list answers GET /instances. Admins see every stored instance;
+// customers only their own (ownerless, e.g. CLI-installed, instances are
+// admin-only).
 func (h *instanceHandler) list(w http.ResponseWriter, r *http.Request) {
 	if !h.requireRepo(w) {
 		return
@@ -118,9 +147,14 @@ func (h *instanceHandler) list(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, fmt.Sprintf("listing instances: %v", err))
 		return
 	}
+	caller := userFrom(r)
+	names := h.ownerDisplayNames(r)
 	res := make([]instanceResponse, 0, len(instances))
 	for _, i := range instances {
-		res = append(res, h.toResponse(i))
+		if caller != nil && !caller.IsAdmin() && i.Owner != caller.Username {
+			continue
+		}
+		res = append(res, h.toResponse(i, names))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"instances": res})
 }
@@ -178,7 +212,9 @@ func (h *instanceHandler) install(w http.ResponseWriter, r *http.Request) {
 		minecraft.WithDownloadTimeout(cfg.GetMinecraftDownloadTimeout()),
 	}
 	if h.repo != nil {
-		svcOpts = append(svcOpts, minecraft.WithRepository(h.repo))
+		svcOpts = append(svcOpts, minecraft.WithRepository(
+			ownerInjectingRepo{Repository: h.repo, owner: userFrom(r).Username},
+		))
 	}
 	svc := minecraft.NewInstallService(svcOpts...)
 
@@ -305,6 +341,18 @@ func (h *instanceHandler) backup(w http.ResponseWriter, r *http.Request) {
 		"path":       h.sb.Rel(info.Path),
 		"created_at": info.Timestamp,
 	})
+}
+
+// ownerInjectingRepo stamps saved instances with the installing user's
+// username, without touching the shared install service.
+type ownerInjectingRepo struct {
+	repository.Repository
+	owner string
+}
+
+func (o ownerInjectingRepo) SaveInstance(ctx context.Context, i *model.Instance) error {
+	i.Owner = o.owner
+	return o.Repository.SaveInstance(ctx, i)
 }
 
 // instanceRunning reports whether the instance's server.pid points to a
