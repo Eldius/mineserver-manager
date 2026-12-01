@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"context"
 	"github.com/spf13/cobra"
 )
 
@@ -11,7 +10,7 @@ var backupSaveCmd = &cobra.Command{
 	Short: "Save a backup from instance",
 	Long:  `Save a backup from instance.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		return runBackupSave(context.Background(), backupSaveOpts)
+		return runBackupSave(cmd.Context(), backupSaveOpts)
 	},
 }
 

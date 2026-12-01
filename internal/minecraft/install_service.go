@@ -5,20 +5,21 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"time"
+
+	"github.com/eldius/mineserver-manager/internal/buildinfo"
 	cfg "github.com/eldius/mineserver-manager/internal/config"
 	"github.com/eldius/mineserver-manager/internal/installer"
+	"github.com/eldius/mineserver-manager/internal/java"
 	"github.com/eldius/mineserver-manager/internal/logger"
 	"github.com/eldius/mineserver-manager/internal/minecraft/config"
 	"github.com/eldius/mineserver-manager/internal/model"
 	"github.com/eldius/mineserver-manager/internal/mojang"
 	"github.com/eldius/mineserver-manager/internal/provisioner"
 	"github.com/eldius/mineserver-manager/internal/repository"
-	"github.com/eldius/mineserver-manager/internal/buildinfo"
-	"github.com/eldius/mineserver-manager/internal/java"
-	"os"
-	"path/filepath"
-	"runtime"
-	"time"
 )
 
 type InstallServiceConfig struct {
@@ -98,7 +99,7 @@ func (i *vanillaInstaller) Install(ctx context.Context, configs ...config.Instan
 			log.With("error", err).ErrorContext(ctx, "Failed to create destination folder")
 			return err
 		}
-		log.Debug("destination already exists")
+		log.DebugContext(ctx, "destination already exists")
 	}
 
 	fmt.Printf("#####################\nInstalling server\n----------------------\nversion: %s\nserver properties:\n%s\n#####################\n\n", opts.VersionName, opts.ServerPropertiesString())

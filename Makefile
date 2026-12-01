@@ -15,7 +15,7 @@ test:
 validate:
 	go tool task validate
 
-install: snapshot
+install:
 	$(eval TMP := $(shell mktemp -d))
 	@echo "temp folder: $(TMP)"
 	go run ./cmd/cli install --dest $(TMP) --headless --rcon-enabled --motd "My Awsome Server" --level-name "My Precious" --seed "$(TMP)"

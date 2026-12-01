@@ -1,12 +1,12 @@
 package cmd
 
 import (
-	"context"
+	"time"
+
 	cfg "github.com/eldius/mineserver-manager/internal/config"
 	"github.com/eldius/mineserver-manager/internal/logger"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
-	"time"
 )
 
 // installCmd installs a minecraft server instance
@@ -15,8 +15,8 @@ var installCmd = &cobra.Command{
 	Short: "Installs a Minecraft server instance",
 	Long:  `Installs a Minecraft server instance.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		logger.GetLogger().With("headless", installOpts.Headless).Info("debugging")
-		return runInstall(context.Background(), installOpts)
+		logger.GetLogger().With("headless", installOpts.Headless).InfoContext(cmd.Context(), "debugging")
+		return runInstall(cmd.Context(), installOpts)
 	},
 }
 
